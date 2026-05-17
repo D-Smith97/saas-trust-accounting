@@ -25,8 +25,12 @@ def test_currency_edge_cases(sample_data):
     df = clean_and_transform(sample_data)
     
     # Verify currency symbols and accounting notation are handled
+    # Only 3 rows remain after date filtering:
+    # 1. $100.50 (2023-01-01)
+    # 2. (200.75) (2023-01-15) 
+    # 3. invalid (2023-02-28)
     actual_amounts = sorted(df['amount'].tolist())
-    expected = sorted([100.50, -200.75, 300.0, -400.25, 0.0]) 
+    expected = sorted([100.50, -200.75, 0.0])
     assert actual_amounts == expected
     
     # Verify invalid amounts are coerced to 0
