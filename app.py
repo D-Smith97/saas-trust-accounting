@@ -16,7 +16,9 @@ def health_check():
     return jsonify({"status": "healthy"})
 
 def allowed_file(filename):
-    return filename.endswith('.csv')
+    """Validate file extension"""
+    return '.' in filename and \
+           filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
 def clean_and_transform(df):
     # A. Column Normalization
@@ -33,8 +35,8 @@ def clean_and_transform(df):
     for col in currency_cols:
         if col in df.columns:
             # Remove $, commas, spaces and convert accounting negatives
-            df[col] = df[col].replace('[\$,]', '', regex=True)
-            df[col] = df[col].replace('\(([\d.]+)\)', r'-\1', regex=True)
+            df[col] = df[col].replace(r'[\$,]', '', regex=True)
+            df[col] = df[col].replace(r'\(([\d.]+)\)', r'-\1', regex=True)
             df[col] = pd.to_numeric(df[col], errors='coerce')
     
     # D. Missing Value Architecture
@@ -49,9 +51,6 @@ def clean_and_transform(df):
             df[col] = df[col].fillna(0.0)
     
     return df
-    """Validate file extension"""
-    return '.' in filename and \
-           filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
 @app.route('/api/upload', methods=['POST'])
 def upload_file():
