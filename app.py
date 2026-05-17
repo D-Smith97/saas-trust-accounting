@@ -31,13 +31,15 @@ def clean_and_transform(df):
         df['date'] = df['date'].dt.strftime('%Y-%m-%d')
     
     # C. Currency & Financial Float Math
-    currency_cols = ['amount', 'income', 'expense', 'transaction']
-    for col in currency_cols:
-        if col in df.columns:
-            # Remove $, commas, spaces and convert accounting negatives
-            df[col] = df[col].replace(r'[\$,]', '', regex=True)
-            df[col] = df[col].replace(r'\(([\d.]+)\)', r'-\1', regex=True)
-            df[col] = pd.to_numeric(df[col], errors='coerce')
+    if 'amount' in df.columns:
+        # Remove all non-numeric characters except decimal and parentheses
+        df['amount'] = df['amount'].astype(str).str.replace(r'[^\d\.\(\)]', '', regex=True)
+        # Convert accounting negatives (parentheses) to mathematical negatives
+        df['amount'] = df['amount'].replace(r'\(([\d.]+)\)', r'-\1', regex=True)
+        # Convert to numeric, coercing errors to NaN
+        df['amount'] = pd.to_numeric(df['amount'], errors='coerce')
+        # Fill any NaN values with 0.0
+        df['amount'] = df['amount'].fillna(0.0)
     
     # D. Missing Value Architecture
     text_cols = ['description', 'category']
@@ -65,16 +67,30 @@ def upload_file():
         return jsonify({"error": "Invalid file type"}), 400
     
     try:
-        # Read file directly into memory
+        # Read file with robust line ending handling
         file_stream = io.StringIO(file.stream.read().decode('utf-8'))
-        df = pd.read_csv(file_stream)
+        df = pd.read_csv(file_stream, engine='python', sep=None, dtype=str)
+        
+        # Force clean columns immediately
+        df.columns = df.columns.str.strip().str.lower()
         
         # Clean and transform data
         df = clean_and_transform(df)
         
-        # Calculate totals
-        total_income = df['income'].sum() if 'income' in df.columns else 0.0
-        total_expense = df['expense'].sum() if 'expense' in df.columns else 0.0
+        # Calculate totals based on transaction type
+        if 'transaction_type' in df.columns and 'amount' in df.columns:
+            total_income = df.loc[
+                df['transaction_type'].str.lower().str.contains('income'),
+                'amount'
+            ].sum()
+            
+            total_expense = abs(df.loc[
+                df['transaction_type'].str.lower().str.contains('expense'),
+                'amount'
+            ].sum())
+        else:
+            total_income = 0.0
+            total_expense = 0.0
         
         return jsonify({
             "message": "CSV parsed successfully",
