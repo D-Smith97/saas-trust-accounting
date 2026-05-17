@@ -25,9 +25,6 @@ def test_currency_edge_cases(sample_data):
     """Test handling of various currency formats and edge cases"""
     df = clean_and_transform(sample_data)
     
-    print("\n--- VERIFICATION: CLEANED DATAFRAME ---")
-    print(df)
-    print("---------------------------------------\n")
     
     # Verify currency symbols and accounting notation are handled
     # Only 3 rows remain after date filtering:
