@@ -39,9 +39,10 @@ def clean_and_transform(df):
         # Turn series to string and strip spaces
         amt_str = df['amount'].astype(str).str.strip()
         # Strip currency signs, commas, and whitespace
-        amt_str = amt_str.str.replace(r'[\$,\s]', '', regex=True)
-        # Handle accounting brackets: convert (120.50) into -120.50
-        amt_str = amt_str.str.replace(r'^\(([\d.]+)\)$', r'-\1', regex=True)
+        # Enhanced currency handling
+        amt_str = amt_str.str.replace(r'[^\d\.\-\(\)]', '', regex=True)  # Remove all non-numeric chars except .-()
+        amt_str = amt_str.str.replace(r'\(([\d.]+)\)', r'-\1', regex=True)  # Convert accounting notation
+        amt_str = amt_str.str.replace(r'--', '-')  # Prevent double negatives
         # Convert values defensively to floating points
         df['amount'] = pd.to_numeric(amt_str, errors='coerce').fillna(0.0)
     
@@ -57,6 +58,11 @@ def upload_file():
     """File upload ingestion and text parsing endpoint"""
     if 'file' not in request.files:
         return jsonify({"error": "No file part"}), 400
+    
+    # Validate required columns before processing
+    REQUIRED_COLUMNS = ['date', 'amount']
+    if not all(col in df.columns for col in REQUIRED_COLUMNS):
+        return jsonify({"error": f"Missing required columns. Needed: {REQUIRED_COLUMNS}"}), 400
     
     file = request.files['file']
     if file.filename == '':
@@ -79,13 +85,14 @@ def upload_file():
         
         # Categorize financial rows dynamically based on transaction type matrix
         if 'transaction_type' in df.columns and 'amount' in df.columns:
-            tx_type = df['transaction_type'].str.lower()
+            tx_type = df['transaction_type'].str.strip().str.lower()
             
-            # Sum income rows
-            total_income = df[tx_type.str.contains('income', na=False)]['amount'].sum()
+            # More robust transaction filtering
+            income_mask = tx_type.isin(['income','revenue','sales']) | tx_type.str.contains('income')
+            expense_mask = tx_type.isin(['expense','cost','payment']) | tx_type.str.contains('expense')
             
-            # Sum expense rows (convert to positive absolute values for metrics dashboard display)
-            expense_rows = df[tx_type.str.contains('expense', na=False)]['amount']
+            total_income = df[income_mask & (df['amount'] > 0)]['amount'].sum()
+            expense_rows = df[expense_mask & (df['amount'] < 0)]['amount']
             total_expenses = abs(expense_rows.sum())
         
         return jsonify({
