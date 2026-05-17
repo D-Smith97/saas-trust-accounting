@@ -97,24 +97,22 @@ def test_upload_invalid_extension(client):
 
 def test_upload_invalid_content_type(client):
     """Test invalid content type"""
-    data = {'file': (io.BytesIO(b'date,amount\n2023-01-01,100'), 'test.csv')}
+    csv_bytes = b"date,amount\n2023-01-01,100"
+    data = {'file': (io.BytesIO(csv_bytes), 'test.csv')}
     response = client.post('/upload',
                          data=data,
-                         content_type='multipart/form-data',
-                         headers={'Content-Type': 'application/json'})
+                         content_type='text/plain')
     assert response.status_code == 400
     assert b"content type" in response.data.lower()
 
 def test_upload_successful_matrix_integration(client):
     """Test successful CSV parsing integration"""
-    csv_data = 'date,amount,transaction_type\n2023-01-01,100.50,income\n2023-01-15,-200.75,expense'
-    data = {
-        'file': (io.StringIO(csv_data), 'valid.csv'),
-    }
+    csv_bytes = b"date,amount,transaction_type\n2023-01-01,100.50,income\n2023-01-15,-200.75,expense"
+    data = {'file': (io.BytesIO(csv_bytes), 'valid.csv')}
+    
     response = client.post('/upload',
                          data=data,
-                         content_type='multipart/form-data',
-                         headers={'Content-Type': 'multipart/form-data'})
+                         content_type='multipart/form-data')
 
     assert response.status_code == 200
     json_data = response.get_json()
