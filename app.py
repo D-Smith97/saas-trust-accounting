@@ -66,6 +66,10 @@ def clean_and_transform(df):
 @app.route('/upload', methods=['POST'])
 def secure_upload():
     """Secure file upload endpoint"""
+    # Validate request content type
+    if not request.content_type or not request.content_type.startswith('multipart/form-data'):
+        return jsonify({"error": "Invalid request content type. Expected multipart/form-data"}), 400
+    
     # Validate file presence
     if 'file' not in request.files:
         return jsonify({"error": "No file provided"}), 400
