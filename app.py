@@ -59,11 +59,6 @@ def upload_file():
     if 'file' not in request.files:
         return jsonify({"error": "No file part"}), 400
     
-    # Validate required columns before processing
-    REQUIRED_COLUMNS = ['date', 'amount']
-    if not all(col in df.columns for col in REQUIRED_COLUMNS):
-        return jsonify({"error": f"Missing required columns. Needed: {REQUIRED_COLUMNS}"}), 400
-    
     file = request.files['file']
     if file.filename == '':
         return jsonify({"error": "No selected file"}), 400
@@ -74,6 +69,12 @@ def upload_file():
     try:
         # Ingest file directly into memory using stream bytes
         file_stream = io.StringIO(file.stream.read().decode('utf-8'))
+        df = pd.read_csv(file_stream)
+        
+        # Validate required columns after loading file
+        REQUIRED_COLUMNS = ['date', 'amount']
+        if not all(col in df.columns for col in REQUIRED_COLUMNS):
+            return jsonify({"error": f"Missing required columns. Needed: {REQUIRED_COLUMNS}"}), 400
         df = pd.read_csv(file_stream)
         
         # Run defensive data transformation pipeline
