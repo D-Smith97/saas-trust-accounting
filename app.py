@@ -6,8 +6,8 @@ from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
 
-# Configuration
-app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024  # 5MB size guardrail
+# Security Configuration
+app.config['MAX_CONTENT_LENGTH'] = 2 * 1024 * 1024  # 2MB size limit
 ALLOWED_EXTENSIONS = {'csv'}
 
 @app.route('/api/health', methods=['GET'])
@@ -63,58 +63,46 @@ def clean_and_transform(df):
             
     return df
 
-@app.route('/api/upload', methods=['POST'])
-def upload_file():
-    """File upload ingestion and text parsing endpoint"""
+@app.route('/upload', methods=['POST'])
+def secure_upload():
+    """Secure file upload endpoint"""
+    # Validate file presence
     if 'file' not in request.files:
-        return jsonify({"error": "No file part"}), 400
+        return jsonify({"error": "No file provided"}), 400
     
     file = request.files['file']
-    if file.filename == '':
-        return jsonify({"error": "No selected file"}), 400
     
-    if not allowed_file(file.filename):
-        return jsonify({"error": "Invalid file type. Only CSV files are allowed"}), 400
+    # Validate file selection
+    if file.filename == '':
+        return jsonify({"error": "No file selected"}), 400
+    
+    # Sanitize filename
+    filename = secure_filename(file.filename)
+    
+    # Validate file extension and type
+    if not filename.lower().endswith('.csv'):
+        return jsonify({"error": "Invalid file extension. Only .csv files are allowed"}), 400
+    
+    if file.content_type != 'text/csv':
+        return jsonify({"error": "Invalid content type. Only text/csv is allowed"}), 400
     
     try:
-        # Ingest file directly into memory using stream bytes
-        file_stream = io.StringIO(file.stream.read().decode('utf-8'))
-        df = pd.read_csv(file_stream)
+        # Read CSV directly into memory
+        df = pd.read_csv(file)
         
-        # Validate required columns after loading file
-        REQUIRED_COLUMNS = ['date', 'amount']
-        if not all(col in df.columns for col in REQUIRED_COLUMNS):
-            return jsonify({"error": f"Missing required columns. Needed: {REQUIRED_COLUMNS}"}), 400
-        df = pd.read_csv(file_stream)
+        # Run data cleaning pipeline
+        cleaned_df = clean_and_transform(df)
         
-        # Run defensive data transformation pipeline
-        df = clean_and_transform(df)
-        
-        # Initialize calculations
-        total_income = 0.0
-        total_expenses = 0.0
-        
-        # Categorize financial rows dynamically based on transaction type matrix
-        if 'transaction_type' in df.columns and 'amount' in df.columns:
-            tx_type = df['transaction_type'].str.strip().str.lower()
-            
-            # More robust transaction filtering
-            income_mask = tx_type.isin(['income','revenue','sales']) | tx_type.str.contains('income')
-            expense_mask = tx_type.isin(['expense','cost','payment']) | tx_type.str.contains('expense')
-            
-            total_income = df[income_mask & (df['amount'] > 0)]['amount'].sum()
-            expense_rows = df[expense_mask & (df['amount'] < 0)]['amount']
-            total_expenses = abs(expense_rows.sum())
+        # Convert to list of dictionaries
+        records = cleaned_df.to_dict(orient='records')
         
         return jsonify({
-            "message": "CSV parsed successfully",
-            "rows_processed": len(df),
-            "total_income": float(total_income),
-            "total_expenses": float(total_expenses)
+            "message": "File processed successfully",
+            "data": records
         }), 200
     
     except Exception as e:
-        return jsonify({"error": f"Data Engine Error: {str(e)}"}), 500
+        return jsonify({"error": f"File processing error: {str(e)}"}), 500
 
 if __name__ == '__main__':
     app.run(port=int(os.getenv('PORT', 5001)))
