@@ -1,6 +1,7 @@
 import pandas as pd
 import pytest
-from app import clean_and_transform
+import io
+from app import clean_and_transform, app
 
 @pytest.fixture
 def sample_data():
@@ -64,3 +65,60 @@ def test_negative_and_malicious_edge_cases():
     # Verify the dataframe still has the expected structure
     assert set(df.columns) == {'date', 'amount', 'transaction_type'}
     assert len(df) == 3
+
+@pytest.fixture
+def client():
+    app.config['TESTING'] = True
+    with app.test_client() as client:
+        yield client
+
+def test_upload_missing_file_payload(client):
+    """Test missing file payload"""
+    response = client.post('/upload')
+    assert response.status_code == 400
+    assert b"No file provided" in response.data
+
+def test_upload_empty_filename(client):
+    """Test empty filename"""
+    response = client.post('/upload', 
+                         data={'file': (io.BytesIO(b''), '')},
+                         content_type='multipart/form-data')
+    assert response.status_code == 400
+    assert b"No file selected" in response.data
+
+def test_upload_invalid_extension(client):
+    """Test invalid file extension"""
+    data = {'file': (io.BytesIO(b'data'), 'malicious_script.exe')}
+    response = client.post('/upload',
+                         data=data,
+                         content_type='multipart/form-data')
+    assert response.status_code == 400
+    assert b"Invalid file extension" in response.data
+
+def test_upload_invalid_content_type(client):
+    """Test invalid content type"""
+    data = {'file': (io.BytesIO(b'date,amount\n2023-01-01,100'), 'test.csv')}
+    response = client.post('/upload',
+                         data=data,
+                         content_type='multipart/form-data',
+                         headers={'Content-Type': 'application/json'})
+    assert response.status_code == 400
+    assert b"content type" in response.data.lower()
+
+def test_upload_successful_matrix_integration(client):
+    """Test successful CSV parsing integration"""
+    csv_data = 'date,amount,transaction_type\n2023-01-01,100.50,income\n2023-01-15,-200.75,expense'
+    data = {
+        'file': (io.StringIO(csv_data), 'valid.csv'),
+    }
+    response = client.post('/upload',
+                         data=data,
+                         content_type='multipart/form-data',
+                         headers={'Content-Type': 'multipart/form-data'})
+
+    assert response.status_code == 200
+    json_data = response.get_json()
+    assert json_data['message'] == "File processed successfully"
+    assert len(json_data['data']) == 2
+    assert json_data['data'][0]['amount'] == 100.50
+    assert json_data['data'][1]['amount'] == -200.75
