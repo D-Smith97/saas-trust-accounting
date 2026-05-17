@@ -66,15 +66,15 @@ def clean_and_transform(df):
 @app.route('/upload', methods=['POST'])
 def secure_upload():
     """Secure file upload endpoint"""
-    # Catch completely empty requests or missing multi-part structures first
+    # 1. Catch completely empty requests with zero payload properties
     if not request.data and not request.files and not request.form:
         return jsonify({"error": "No file provided"}), 400
-    
-    # Now validate that if data was sent, it conforms to the multipart contract
+
+    # 2. If a payload exists, strictly validate the protocol content-type header first
     if request.content_type and not request.content_type.startswith('multipart/form-data'):
         return jsonify({"error": "Invalid request content type. Expected multipart/form-data"}), 400
-    
-    # Proceed with normal file-key extraction
+
+    # 3. Now that the protocol is verified, extract the file key safely
     if 'file' not in request.files:
         return jsonify({"error": "No file provided"}), 400
     
