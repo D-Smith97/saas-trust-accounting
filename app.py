@@ -40,11 +40,16 @@ def clean_and_transform(df):
         amt_str = df['amount'].astype(str).str.strip()
         # Strip currency signs, commas, and whitespace
         # Enhanced currency handling
+        # First clean strings then convert to numeric
         amt_str = amt_str.str.replace(r'[^\d\.\-\(\)]', '', regex=True)  # Remove all non-numeric chars except .-()
         amt_str = amt_str.str.replace(r'\(([\d.]+)\)', r'-\1', regex=True)  # Convert accounting notation
-        amt_str = amt_str.str.replace(r'--', '-')  # Prevent double negatives
-        # Convert values defensively to floating points
-        df['amount'] = pd.to_numeric(amt_str, errors='coerce').fillna(0.0)
+        amt_str = amt_str.str.replace(r'--', '-')  # Prevent double negatives   
+        
+        # Convert values to numeric - only coerce truly invalid strings
+        df['amount'] = pd.to_numeric(amt_str, errors='coerce')
+        
+        # Fill NA for cases like empty strings, but preserve numeric-only strings
+        df['amount'] = df['amount'].fillna(0.0)
     
     # 4. Handle Missing Values in Descriptive Columns
     for col in ['property_address', 'transaction_type', 'notes']:
