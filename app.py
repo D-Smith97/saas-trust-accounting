@@ -1,4 +1,3 @@
-import io
 import os
 import pandas as pd
 from flask import Flask, jsonify, request
@@ -7,110 +6,121 @@ from werkzeug.utils import secure_filename
 app = Flask(__name__)
 
 # Security Configuration
-app.config['MAX_CONTENT_LENGTH'] = 2 * 1024 * 1024  # 2MB size limit
-ALLOWED_EXTENSIONS = {'csv'}
+app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  # 2MB size limit
+ALLOWED_EXTENSIONS = {"csv"}
 
-@app.route('/api/health', methods=['GET'])
+
+@app.route("/api/health", methods=["GET"])
 def health_check():
     """Basic health check endpoint"""
     return jsonify({"status": "healthy"})
 
+
 def allowed_file(filename):
     """Validate file extension"""
-    return '.' in filename and \
-           filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
+
 
 def clean_and_transform(df):
     """Defensive accounting data normalization pipeline"""
     # 1. Column Normalization: Clean and strip headers
     df.columns = df.columns.str.strip().str.lower()
-    
+
     # 2. Mixed Date Standardization
-    if 'date' in df.columns:
+    if "date" in df.columns:
         # Cast to string, strip spaces, and parse variant formats cleanly
-        date_series = df['date'].astype(str).str.strip()
-        df['date'] = pd.to_datetime(date_series, format='mixed', errors='coerce')
+        date_series = df["date"].astype(str).str.strip()
+        df["date"] = pd.to_datetime(date_series, format="mixed", errors="coerce")
         # Drop rows with entirely corrupted date strings
-        df = df.dropna(subset=['date']).copy()
-        df['date'] = df['date'].dt.strftime('%Y-%m-%d')
-    
+        df = df.dropna(subset=["date"]).copy()
+        df["date"] = df["date"].dt.strftime("%Y-%m-%d")
+
     # 3. Currency & Financial Float Math Normalization
-    if 'amount' in df.columns:
+    if "amount" in df.columns:
         # Turn series to string and strip spaces
-        amt_str = df['amount'].astype(str).str.strip()
+        amt_str = df["amount"].astype(str).str.strip()
         # Strip currency signs, commas, and whitespace
         # Enhanced currency handling
         # First clean strings then convert to numeric
         # Remove currency symbols and whitespace but preserve numbers
-        amt_str = amt_str.str.replace(r'[\$,]', '', regex=True).str.strip()
-        
+        amt_str = amt_str.str.replace(r"[\$,]", "", regex=True).str.strip()
+
         # Handle accounting notation: convert (200.75) to -200.75
-        amt_str = amt_str.str.replace(r'\(([\d.]+)\)', r'-\1', regex=True)
-        
+        amt_str = amt_str.str.replace(r"\(([\d.]+)\)", r"-\1", regex=True)
+
         # Handle double negatives: convert --400.25 to -400.25
-        amt_str = amt_str.str.replace(r'--', '-')
-        
+        amt_str = amt_str.str.replace(r"--", "-")
+
         # Convert to numeric - be more permissive with number formats
-        df['amount'] = pd.to_numeric(amt_str, errors='coerce')
-        
+        df["amount"] = pd.to_numeric(amt_str, errors="coerce")
+
         # Only fill NA for truly invalid strings
-        df['amount'] = df['amount'].fillna(0.0)
-    
+        df["amount"] = df["amount"].fillna(0.0)
+
     # 4. Handle Missing Values in Descriptive Columns
-    for col in ['property_address', 'transaction_type', 'notes']:
+    for col in ["property_address", "transaction_type", "notes"]:
         if col in df.columns:
-            df[col] = df[col].astype(str).str.strip().fillna('Unclassified')
-            
+            df[col] = df[col].astype(str).str.strip().fillna("Unclassified")
+
     return df
 
-@app.route('/upload', methods=['POST'])
+
+@app.route("/upload", methods=["POST"])
 def secure_upload():
     """Secure file upload endpoint"""
-    # Step 1: Catch completely empty payloads first
-    if not request.data and not request.files and not request.form:
+    # Step 1: Catch completely empty HTTP requests first using Content-Length
+    if request.content_length is None or request.content_length == 0:
         return jsonify({"error": "No file provided"}), 400
 
-    # Step 2: If there is a payload, it MUST have the correct header
-    if not request.content_type or not request.content_type.startswith('multipart/form-data'):
-        return jsonify({"error": "Invalid request content type. Expected multipart/form-data"}), 400
+    # Step 2: If a payload is present, validate the protocol contract immediately
+    if not request.content_type or not request.content_type.startswith(
+        "multipart/form-data"
+    ):
+        return (
+            jsonify(
+                {"error": "Invalid request content type. Expected multipart/form-data"}
+            ),
+            400,
+        )
 
-    # Step 3: Now that the content type header is verified, validate the file payload key
-    if 'file' not in request.files:
+    # Step 3: Now that the protocol is verified, validate the file payload key exists
+    if "file" not in request.files:
         return jsonify({"error": "No file provided"}), 400
-    
-    file = request.files['file']
-    
+
+    file = request.files["file"]
+
     # Validate file selection
-    if file.filename == '':
+    if file.filename == "":
         return jsonify({"error": "No file selected"}), 400
-    
+
     # Sanitize filename
     filename = secure_filename(file.filename)
-    
+
     # Validate file extension and type
-    if not filename.lower().endswith('.csv'):
-        return jsonify({"error": "Invalid file extension. Only .csv files are allowed"}), 400
-    
-    if file.content_type != 'text/csv':
+    if not filename.lower().endswith(".csv"):
+        return (
+            jsonify({"error": "Invalid file extension. Only .csv files are allowed"}),
+            400,
+        )
+
+    if file.content_type != "text/csv":
         return jsonify({"error": "Invalid content type. Only text/csv is allowed"}), 400
-    
+
     try:
         # Read CSV directly into memory
         df = pd.read_csv(file)
-        
+
         # Run data cleaning pipeline
         cleaned_df = clean_and_transform(df)
-        
+
         # Convert to list of dictionaries
-        records = cleaned_df.to_dict(orient='records')
-        
-        return jsonify({
-            "message": "File processed successfully",
-            "data": records
-        }), 200
-    
+        records = cleaned_df.to_dict(orient="records")
+
+        return jsonify({"message": "File processed successfully", "data": records}), 200
+
     except Exception as e:
         return jsonify({"error": f"File processing error: {str(e)}"}), 500
 
-if __name__ == '__main__':
-    app.run(port=int(os.getenv('PORT', 5001)))
+
+if __name__ == "__main__":
+    app.run(port=int(os.getenv("PORT", 5001)))
