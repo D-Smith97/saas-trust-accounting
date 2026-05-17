@@ -97,11 +97,14 @@ def test_upload_invalid_extension(client):
 
 def test_upload_invalid_content_type(client):
     """Test invalid content type"""
-    csv_bytes = b"date,amount\n2023-01-01,100"
+    csv_bytes = b"date,amount\n2023-01-01,100" 
     data = {'file': (io.BytesIO(csv_bytes), 'test.csv')}
-    response = client.post('/upload',
-                         data=data,
-                         content_type='text/plain')
+    response = client.post(
+        '/upload',
+        data=data,
+        content_type='text/plain',
+        headers={'X-Test': 'Value'}  # Add some headers to ensure it's not seen as empty
+    )
     assert response.status_code == 400
     assert b"multipart/form-data" in response.data.lower()
 
