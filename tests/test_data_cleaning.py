@@ -103,7 +103,7 @@ def test_upload_invalid_content_type(client):
                          data=data,
                          content_type='text/plain')
     assert response.status_code == 400
-    assert b"multipart/form-data" in response.data.lower() or b"content type" in response.data.lower()
+    assert b"multipart/form-data" in response.data.lower()
 
 def test_upload_successful_matrix_integration(client):
     """Test successful CSV parsing integration"""
