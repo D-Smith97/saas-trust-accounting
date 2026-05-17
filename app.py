@@ -7,7 +7,7 @@ from werkzeug.utils import secure_filename
 app = Flask(__name__)
 
 # Configuration
-app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024  # 5MB limit
+app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024  # 5MB size guardrail
 ALLOWED_EXTENSIONS = {'csv'}
 
 @app.route('/api/health', methods=['GET'])
@@ -21,41 +21,40 @@ def allowed_file(filename):
            filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
 def clean_and_transform(df):
-    # A. Column Normalization
-    df.columns = [col.strip().lower() for col in df.columns]
+    """Defensive accounting data normalization pipeline"""
+    # 1. Column Normalization: Clean and strip headers
+    df.columns = df.columns.str.strip().str.lower()
     
-    # B. Date Standardization
+    # 2. Mixed Date Standardization
     if 'date' in df.columns:
-        df['date'] = pd.to_datetime(df['date'], errors='coerce')
-        df = df.dropna(subset=['date'])
+        # Cast to string, strip spaces, and parse variant formats cleanly
+        date_series = df['date'].astype(str).str.strip()
+        df['date'] = pd.to_datetime(date_series, format='mixed', errors='coerce')
+        # Drop rows with entirely corrupted date strings
+        df = df.dropna(subset=['date']).copy()
         df['date'] = df['date'].dt.strftime('%Y-%m-%d')
     
-    # C. Currency & Financial Float Math
+    # 3. Currency & Financial Float Math Normalization
     if 'amount' in df.columns:
-        # Remove all non-numeric characters except decimal and parentheses
-        df['amount'] = df['amount'].astype(str).str.replace(r'[^\d\.\(\)]', '', regex=True)
-        # Convert accounting negatives (parentheses) to mathematical negatives
-        df['amount'] = df['amount'].replace(r'\(([\d.]+)\)', r'-\1', regex=True)
-        # Convert to numeric, coercing errors to NaN
-        df['amount'] = pd.to_numeric(df['amount'], errors='coerce')
-        # Fill any NaN values with 0.0
-        df['amount'] = df['amount'].fillna(0.0)
+        # Turn series to string and strip spaces
+        amt_str = df['amount'].astype(str).str.strip()
+        # Strip currency signs, commas, and whitespace
+        amt_str = amt_str.str.replace(r'[\$,\s]', '', regex=True)
+        # Handle accounting brackets: convert (120.50) into -120.50
+        amt_str = amt_str.str.replace(r'^\(([\d.]+)\)$', r'-\1', regex=True)
+        # Convert values defensively to floating points
+        df['amount'] = pd.to_numeric(amt_str, errors='coerce').fillna(0.0)
     
-    # D. Missing Value Architecture
-    text_cols = ['description', 'category']
-    for col in text_cols:
+    # 4. Handle Missing Values in Descriptive Columns
+    for col in ['property_address', 'transaction_type', 'notes']:
         if col in df.columns:
-            df[col] = df[col].fillna('Unclassified')
-    
-    numeric_cols = ['amount', 'income', 'expense']
-    for col in numeric_cols:
-        if col in df.columns:
-            df[col] = df[col].fillna(0.0)
-    
+            df[col] = df[col].astype(str).str.strip().fillna('Unclassified')
+            
     return df
 
 @app.route('/api/upload', methods=['POST'])
 def upload_file():
+    """File upload ingestion and text parsing endpoint"""
     if 'file' not in request.files:
         return jsonify({"error": "No file part"}), 400
     
@@ -64,61 +63,40 @@ def upload_file():
         return jsonify({"error": "No selected file"}), 400
     
     if not allowed_file(file.filename):
-        return jsonify({"error": "Invalid file type"}), 400
+        return jsonify({"error": "Invalid file type. Only CSV files are allowed"}), 400
     
     try:
-        # Read file with robust line ending handling
+        # Ingest file directly into memory using stream bytes
         file_stream = io.StringIO(file.stream.read().decode('utf-8'))
-        df = pd.read_csv(file_stream, engine='python', sep=None, dtype=str)
+        df = pd.read_csv(file_stream)
         
-        # Force clean columns immediately
-        df.columns = df.columns.str.strip().str.lower()
-        
-        # Clean and transform data
+        # Run defensive data transformation pipeline
         df = clean_and_transform(df)
         
-        # Calculate totals based on transaction type
+        # Initialize calculations
+        total_income = 0.0
+        total_expenses = 0.0
+        
+        # Categorize financial rows dynamically based on transaction type matrix
         if 'transaction_type' in df.columns and 'amount' in df.columns:
-            total_income = df.loc[
-                df['transaction_type'].str.lower().str.contains('income'),
-                'amount'
-            ].sum()
+            tx_type = df['transaction_type'].str.lower()
             
-            total_expense = abs(df.loc[
-                df['transaction_type'].str.lower().str.contains('expense'),
-                'amount'
-            ].sum())
-        else:
-            total_income = 0.0
-            total_expense = 0.0
+            # Sum income rows
+            total_income = df[tx_type.str.contains('income', na=False)]['amount'].sum()
+            
+            # Sum expense rows (convert to positive absolute values for metrics dashboard display)
+            expense_rows = df[tx_type.str.contains('expense', na=False)]['amount']
+            total_expenses = abs(expense_rows.sum())
         
         return jsonify({
             "message": "CSV parsed successfully",
             "rows_processed": len(df),
             "total_income": float(total_income),
-            "total_expenses": float(total_expense)
-        })
-    
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-    """File upload endpoint"""
-    if 'file' not in request.files:
-        return jsonify({"error": "No file part"}), 400
-    
-    file = request.files['file']
-    
-    if file.filename == '':
-        return jsonify({"error": "No selected file"}), 400
-    
-    if file and allowed_file(file.filename):
-        filename = secure_filename(file.filename)
-        # Here we would add actual file processing logic in future sprints
-        return jsonify({
-            "message": "CSV uploaded and validated successfully",
-            "filename": filename
+            "total_expenses": float(total_expenses)
         }), 200
     
-    return jsonify({"error": "Invalid file type. Only CSV files are allowed"}), 400
+    except Exception as e:
+        return jsonify({"error": f"Data Engine Error: {str(e)}"}), 500
 
 if __name__ == '__main__':
     app.run(port=int(os.getenv('PORT', 5001)))
