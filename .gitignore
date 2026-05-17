@@ -1,1 +1,25 @@
 .aider*
+# Python
+venv/
+*.pyc
+__pycache__/
+.pytest_cache/
+
+# Environment
+.env
+.env.local
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+logs/
+
+# Database
+*.db
+*.sqlite3
